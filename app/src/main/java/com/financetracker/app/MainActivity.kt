@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import java.time.*
 import java.text.NumberFormat
 import java.util.Locale
-class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{AuthGate()}}}
+class MainActivity:androidx.fragment.app.FragmentActivity(){ private var unlocked by mutableStateOf(false); override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);setContent{LocalLock(this,unlocked,{unlocked=true}){FinanceApp(onLogout={unlocked=false})}}}; override fun onStop(){super.onStop();unlocked=false}}
 private fun money(n:Long)=NumberFormat.getCurrencyInstance(Locale.forLanguageTag("ru-RU")).format(n/100.0)
 private fun parse(s:String):Long?=try{(calculate(s)?:throw IllegalArgumentException()).setScale(2,java.math.RoundingMode.HALF_UP).movePointRight(2).longValueExact().takeIf{it>=0 && it<=99999999999999L}}catch(e:Exception){null}
 @Composable fun FinanceApp(endpoint:String="",token:String="",onLogout:()->Unit={}){

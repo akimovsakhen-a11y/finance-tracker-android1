@@ -23,7 +23,7 @@ import javax.net.ssl.HttpsURLConnection
  var message by remember{mutableStateOf("")}
  var busy by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
- if(offline||token.isNotEmpty()){FinanceApp();return}
+ if(offline||token.isNotEmpty()){FinanceApp(endpoint,token);return}
  MaterialTheme{
  Surface(Modifier.fillMaxSize()){
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){

@@ -47,3 +47,11 @@ def css():
     from pathlib import Path
     from fastapi.responses import Response
     return Response(Path(__file__).with_name("admin.css").read_text(),media_type="text/css")
+
+@router.post("/v1/admin/users/{uid}/revoke-sessions")
+def revoke_sessions(uid:int,user=Depends(admin)):
+    with db() as conn:
+        row=conn.execute("SELECT id FROM users WHERE id=%s AND role='user'",(uid,)).fetchone()
+        if not row: raise HTTPException(404,"User not found or protected")
+        count=conn.execute("DELETE FROM sessions WHERE user_id=%s",(uid,)).rowcount
+    return {"revoked":count}

@@ -17,27 +17,29 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.ByteArrayOutputStream
 
-@Composable fun ReceiptDialog(endpoint:String,token:String,close:()->Unit,accept:(String,String)->Unit){
+@Composable fun ReceiptDialog(endpoint:String,token:String,close:()->Unit,bankMode:Boolean=false,accept:(String,String)->Unit){
  val ctx=LocalContext.current
  val scope=rememberCoroutineScope()
  var note by remember{mutableStateOf("")}
  var amount by remember{mutableStateOf("")}
  var status by remember{mutableStateOf("")}
+ var bank by remember{mutableStateOf("Сбербанк")}
  var busy by remember{mutableStateOf(false)}
  fun scan(bitmap:Bitmap){busy=true;scope.launch{try{note=withContext(Dispatchers.IO){
  require(token.isNotBlank()&&endpoint.startsWith("https://"))
  val bytes=ByteArrayOutputStream().also{bitmap.compress(Bitmap.CompressFormat.JPEG,85,it)}.toByteArray()
  val c=URL(endpoint.trimEnd('/')+"/v1/receipts/ocr").openConnection() as HttpsURLConnection
  try{c.instanceFollowRedirects=false;c.requestMethod="POST";c.connectTimeout=10000;c.readTimeout=35000;c.doOutput=true;c.setRequestProperty("Authorization","Bearer "+token);c.setRequestProperty("Content-Type","image/jpeg");c.outputStream.use{it.write(bytes)};require(c.responseCode==200);JSONObject(c.inputStream.bufferedReader().use{it.readText()}).getString("text")}finally{c.disconnect()}
- };status="Проверьте распознанный текст и итоговую сумму";amount=Regex("(?im)(?:ИТОГО|ИТОГ|TOTAL)\\s*[:=]?\\s*(\\d+[.,]\\d{2})").find(note)?.groupValues?.get(1)?:""}catch(e:Exception){status="Распознавание недоступно. Нужен подключённый сервер."}finally{busy=false}}}
+ };status=if(bankMode)"Проверьте операции. Выберите сумму одной операции для импорта." else "Проверьте распознанный текст и итоговую сумму";amount=if(bankMode)"" else Regex("(?im)(?:ИТОГО|ИТОГ|TOTAL)\\s*[:=]?\\s*(\\d+[.,]\\d{2})").find(note)?.groupValues?.get(1)?:""}catch(e:Exception){status="Распознавание недоступно. Нужен подключённый сервер."}finally{busy=false}}}
  val camera=rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()){b->if(b!=null)scan(b)}
  val gallery=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null){scope.launch{try{val b=withContext(Dispatchers.IO){ctx.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it)}};if(b!=null)scan(b)}catch(e:Exception){status="Не удалось открыть фото"}}}}
- AlertDialog(onDismissRequest=close,title={Text("Сканирование чека")},text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
- Row{TextButton(onClick={camera.launch(null)},enabled=!busy&&token.isNotBlank()){Text("Камера")};TextButton(onClick={gallery.launch("image/*")},enabled=!busy&&token.isNotBlank()){Text("Галерея")}}
+ AlertDialog(onDismissRequest=close,title={Text(if(bankMode)"Импорт скриншота банка" else "Сканирование чека")},text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+ if(bankMode){listOf("Сбербанк","ВТБ","Т-Банк").forEach{b->Row{RadioButton(bank==b,{bank=b});Text(b,Modifier.padding(12.dp))}}}
+ Row{TextButton(onClick={camera.launch(null)},enabled=!busy&&token.isNotBlank()&&!bankMode){Text("Камера")};TextButton(onClick={gallery.launch("image/*")},enabled=!busy&&token.isNotBlank()){Text("Галерея")}}
  if(busy)CircularProgressIndicator()
  Text(status)
  if(token.isBlank())Text("Для OCR войдите на сервер.")
- OutlinedTextField(note,{note=it},label={Text("Товары и цены")})
+ OutlinedTextField(note,{note=it},label={Text(if(bankMode)"Распознанные операции" else "Товары и цены")})
  OutlinedTextField(amount,{amount=it},label={Text("Итого, ₽")})
- }},confirmButton={TextButton(enabled=!busy&&note.isNotBlank()&&amount.isNotBlank(),onClick={accept(note,amount)}){Text("Проверить и добавить")}},dismissButton={TextButton(onClick=close){Text("Отмена")}})
+ }},confirmButton={TextButton(enabled=!busy&&note.isNotBlank()&&amount.isNotBlank(),onClick={accept(if(bankMode)bank+"\n"+note else note,amount)}){Text("Проверить и добавить")}},dismissButton={TextButton(onClick=close){Text("Отмена")}})
 }

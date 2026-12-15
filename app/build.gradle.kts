@@ -7,7 +7,7 @@ plugins {
 android {
  namespace = "com.financetracker.app"
  compileSdk = 35
- defaultConfig { applicationId = "com.financetracker.app"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "0.1.0" }
+ defaultConfig { applicationId = "com.financetracker.app"; minSdk = 26; targetSdk = 35; versionCode = 2; versionName = "0.2.0-alpha1" }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
  buildFeatures { compose = true }

@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -16,7 +18,7 @@ import java.text.NumberFormat
 import java.util.Locale
 class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FinanceApp()}}}
 private fun money(n:Long)=NumberFormat.getCurrencyInstance(Locale.forLanguageTag("ru-RU")).format(n/100.0)
-private fun parse(s:String):Long?=try{s.replace(',','.').toBigDecimal().movePointRight(2).longValueExact().takeIf{it>=0 && it<=99999999999999L}}catch(e:Exception){null}
+private fun parse(s:String):Long?=try{(calculate(s)?:throw IllegalArgumentException()).setScale(2,java.math.RoundingMode.HALF_UP).movePointRight(2).longValueExact().takeIf{it>=0 && it<=99999999999999L}}catch(e:Exception){null}
 @Composable fun FinanceApp(){
  val context=LocalContext.current
  val dao=remember{FinanceDatabase.get(context).dao()}
@@ -24,36 +26,57 @@ private fun parse(s:String):Long?=try{s.replace(',','.').toBigDecimal().movePoin
  val tx by dao.transactions().collectAsState(emptyList())
  val scope=rememberCoroutineScope()
  val prefs=remember{context.getSharedPreferences("ui",0)}
- var theme by remember{mutableStateOf(prefs.getString("theme","Системная")?:"Системная")}
+ var theme by remember{mutableStateOf(prefs.getString("theme","Banking Pro")?:"Banking Pro")}
  var tab by remember{mutableIntStateOf(0)}
  var dialog by remember{mutableIntStateOf(0)}
- val dark=theme=="Тёмная"||theme=="AMOLED"||(theme=="Системная"&&isSystemInDarkTheme())
- val accent=when(theme){"Синяя"->Color(0xFF1769AA);"Зелёная"->Color(0xFF227A51);else->Color(0xFF6750A4)}
- val scheme=if(theme=="AMOLED")darkColorScheme(background=Color.Black,surface=Color.Black) else if(dark)darkColorScheme() else lightColorScheme(primary=accent)
+ val dark=theme=="Premium"||theme=="Тёмная"||theme=="AMOLED"||(theme=="Системная"&&isSystemInDarkTheme())
+ val accent=when(theme){"Синяя"->Color(0xFF1769AA);"Зелёная"->Color(0xFF227A51);"Minimal Finance"->Color(0xFF667F72);else->Color(0xFF192D50)}
+ val scheme=if(theme=="AMOLED")darkColorScheme(background=Color.Black,surface=Color.Black) else if(dark)darkColorScheme(primary=Color(0xFF65D6A5)) else lightColorScheme(primary=accent,background=if(theme=="Minimal Finance")Color(0xFFF8F3EC) else Color(0xFFF1F4F9),surface=Color.White)
  val total=accounts.sumOf{it.openingBalanceKopeks}+tx.sumOf{it.amountKopeks}
  val expenses=tx.filter{it.amountKopeks<0}
  val today=expenses.filter{Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()==LocalDate.now()}.sumOf{-it.amountKopeks}
+ val dailyIncome=tx.filter{it.amountKopeks>0 && Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()==LocalDate.now()}.sumOf{it.amountKopeks}
+ val defaults=listOf("Продукты/Молочные продукты","Продукты/Мясо и рыба","Продукты/Овощи и фрукты","Продукты/Супермаркет","Транспорт/Такси","Автомобиль/Бензин","Автомобиль/Ремонт","Кафе/Рестораны","Жильё/ЖКХ","Здоровье/Аптеки","Покупки/Одежда","Развлечения/Подписки","Путешествия/Билеты","Связь/Интернет","Животные/Корм","Зарплата","Премия","Прочее")
+ var categories by remember{mutableStateOf(defaults+(prefs.getStringSet("categories",emptySet())?:emptySet()).sorted())}
  MaterialTheme(colorScheme=scheme){
  Scaffold(topBar={Surface{Text("Учёт финансов",Modifier.padding(20.dp),style=MaterialTheme.typography.headlineSmall)}},bottomBar={NavigationBar{listOf("Главная","Операции","Аналитика","Настройки").forEachIndexed{i,s->NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Text(listOf("⌂","≡","◉","⚙")[i])},label={Text(s)})}}},floatingActionButton={if(tab<2)FloatingActionButton(onClick={dialog=2}){Text("+")}}){p->
  Column(Modifier.fillMaxSize().padding(p).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
  when(tab){
- 0->{Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)){Column(Modifier.padding(24.dp)){Text("Общий баланс");Text(money(total),style=MaterialTheme.typography.headlineLarge);Text("Потрачено сегодня: "+money(today))}}
+ 0->{Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)){Column(Modifier.padding(24.dp)){Text("Общий баланс");Text(money(total),style=MaterialTheme.typography.headlineLarge);}}
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){Card(Modifier.weight(1f)){Column(Modifier.padding(12.dp)){Text("Доход сегодня");Text(money(dailyIncome),color=Color(0xFF16834F),style=MaterialTheme.typography.titleMedium)}};Card(Modifier.weight(1f)){Column(Modifier.padding(12.dp)){Text("Расход сегодня");Text(money(today),color=Color(0xFFCE4545),style=MaterialTheme.typography.titleMedium)}}}
  Text("Мои счета",style=MaterialTheme.typography.titleLarge)
  accounts.forEach{a->Card(Modifier.fillMaxWidth()){Text(a.name+" • "+money(a.openingBalanceKopeks+tx.filter{it.accountId==a.id}.sumOf{it.amountKopeks}),Modifier.padding(16.dp))}}
  OutlinedButton(onClick={dialog=1}){Text("Добавить счёт")}
- Text("Последние операции");tx.take(5).forEach{Text(it.category+" • "+money(it.amountKopeks))}
+ Text("Расходы сегодня",style=MaterialTheme.typography.titleLarge);expenses.filter{Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()==LocalDate.now()}.groupBy{it.category.substringBefore("/")}.forEach{(c,rows)->Card(Modifier.fillMaxWidth()){Text("●  "+c+"   "+money(rows.sumOf{-it.amountKopeks}),Modifier.padding(16.dp))}};Button(onClick={dialog=2},modifier=Modifier.fillMaxWidth()){Text("＋ Добавить операцию")};Text("Последние операции");tx.take(5).forEach{Text(it.category+" • "+money(it.amountKopeks))}
  }
  1->{Text("История операций",style=MaterialTheme.typography.titleLarge);tx.forEach{Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text(it.category+" • "+money(it.amountKopeks));Text(it.note)}}}}
  2->{Text("Расходы по категориям",style=MaterialTheme.typography.titleLarge);val sum=expenses.sumOf{-it.amountKopeks};Text("Расходы: "+money(sum));Text("Доходы: "+money(tx.filter{it.amountKopeks>0}.sumOf{it.amountKopeks}));expenses.groupBy{it.category}.forEach{(cat,rows)->val n=rows.sumOf{-it.amountKopeks};Text(cat+" • "+money(n));LinearProgressIndicator(progress={if(sum==0L)0f else n.toFloat()/sum},modifier=Modifier.fillMaxWidth())}}
- 3->{Text("Темы оформления");listOf("Системная","Светлая","Тёмная","AMOLED","Синяя","Зелёная").forEach{s->Row{RadioButton(selected=theme==s,onClick={theme=s;prefs.edit().putString("theme",s).apply()});Text(s,Modifier.padding(12.dp))}};Text("Сбер, Т-Банк, ВТБ: интеграции пока недоступны. Данные хранятся локально. Админ-панель требует защищённого сервера.")}
+ 3->{Text("Темы оформления");listOf("Banking Pro","Premium","Minimal Finance","Системная","AMOLED").forEach{s->Row{RadioButton(selected=theme==s,onClick={theme=s;prefs.edit().putString("theme",s).apply()});Text(s,Modifier.padding(12.dp))}};Button(onClick={dialog=3}){Text("Создать категорию / подкатегорию")};categories.groupBy{it.substringBefore("/")}.forEach{(parent,children)->Text("● "+parent,style=MaterialTheme.typography.titleMedium);children.filter{it.contains("/")}.forEach{Text("    "+it.substringAfter("/"))}};Text("Сбер, Т-Банк, ВТБ: интеграции пока недоступны. Данные хранятся локально. Админ-панель требует защищённого сервера.")}
  }
  }}
- if(dialog!=0){val isAccount=dialog==1;var name by remember{mutableStateOf("")};var amount by remember{mutableStateOf("")};var income by remember{mutableStateOf(false)};var selected by remember{mutableLongStateOf(accounts.firstOrNull()?.id?:0)};var category by remember{mutableStateOf("Продукты")}
+ if(dialog==3){var parent by remember{mutableStateOf("")};var child by remember{mutableStateOf("")};AlertDialog(onDismissRequest={dialog=0},title={Text("Новая категория")},text={Column{OutlinedTextField(parent,{parent=it},label={Text("Категория")});OutlinedTextField(child,{child=it},label={Text("Подкатегория (необязательно)")})}},confirmButton={TextButton(enabled=parent.isNotBlank(),onClick={val item=parent.trim().replace("/","")+(if(child.isBlank())"" else "/"+child.trim().replace("/",""));categories=(categories+item).distinct();prefs.edit().putStringSet("categories",(categories-defaults.toSet()).toSet()).apply();dialog=0}){Text("Добавить")}},dismissButton={TextButton(onClick={dialog=0}){Text("Отмена")}})}
+ if(dialog==1||dialog==2){val isAccount=dialog==1;var name by remember{mutableStateOf("")};var amount by remember{mutableStateOf("")};var income by remember{mutableStateOf(false)};var selected by remember{mutableLongStateOf(accounts.firstOrNull()?.id?:0)};var category by remember{mutableStateOf("Продукты/Супермаркет")}
  AlertDialog(onDismissRequest={dialog=0},title={Text(if(isAccount)"Новый счёт" else "Новая операция")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){
  OutlinedTextField(name,{name=it},label={Text(if(isAccount)"Название" else "Комментарий")})
- OutlinedTextField(amount,{amount=it},label={Text("Сумма, ₽")})
- if(!isAccount){if(accounts.isEmpty())Text("Сначала создайте счёт");accounts.forEach{a->Row{RadioButton(selected==a.id,{selected=a.id});Text(a.name,Modifier.padding(12.dp))}};Row{Text("Доход");Switch(income,{income=it})};listOf("Продукты","Транспорт","Кафе","Жильё","Здоровье","Покупки","Развлечения","Зарплата","Перевод","Прочее").forEach{c->Row{RadioButton(category==c,{category=c});Text(c,Modifier.padding(12.dp))}}}
+ Text(amount.ifBlank{"0"}+" ₽",style=MaterialTheme.typography.headlineSmall);listOf(listOf("7","8","9","÷"),listOf("4","5","6","×"),listOf("1","2","3","−"),listOf(",","0","⌫","+"),listOf("C","(",")","=")).forEach{keys->Row(Modifier.fillMaxWidth()){keys.forEach{k->TextButton(modifier=Modifier.weight(1f),contentPadding=PaddingValues(0.dp),onClick={amount=when(k){"C"->"";"⌫"->amount.dropLast(1);"="->calculate(amount)?.toPlainString()?:amount;else->if(amount.length<60)amount+k else amount}}){Text(k)}}}}
+ if(!isAccount){if(accounts.isEmpty())Text("Сначала создайте счёт");accounts.forEach{a->Row{RadioButton(selected==a.id,{selected=a.id});Text(a.name,Modifier.padding(12.dp))}};Row{Text("Доход");Switch(income,{income=it})};categories.forEach{c->Row{RadioButton(category==c,{category=c});Text(c,Modifier.padding(12.dp))}}}
  }},confirmButton={TextButton(enabled=parse(amount)!=null&&(if(isAccount)name.isNotBlank() else selected!=0L&&(parse(amount)?:0)>0),onClick={val n=parse(amount)?:0;scope.launch{if(isAccount)dao.addAccount(FinanceAccount(name=name.trim(),openingBalanceKopeks=n)) else dao.addTransaction(FinanceTransaction(accountId=selected,amountKopeks=if(income)n else -n,category=category,note=name))};dialog=0}){Text("Сохранить")}},dismissButton={TextButton(onClick={dialog=0}){Text("Отмена")}})
  }
  }
 }
+private fun calculate(input:String):java.math.BigDecimal? = try {
+ val s=input.replace(',','.').replace('×','*').replace('÷','/').replace('−','-')
+ var p=0
+ val mc=java.math.MathContext.DECIMAL128
+ class Parser {
+ fun factor():java.math.BigDecimal {
+ if(p<s.length && s[p]=='-'){p++;return factor().negate()}
+ if(p<s.length && s[p]=='('){p++;val n=expr();require(p<s.length&&s[p++]==')');return n}
+ val start=p;while(p<s.length&&(s[p].isDigit()||s[p]=='.'))p++
+ require(p>start);return s.substring(start,p).toBigDecimal()
+ }
+ fun term():java.math.BigDecimal {var n=factor();while(p<s.length&&(s[p]=='*'||s[p]=='/')){val op=s[p++];val b=factor();n=if(op=='*')n.multiply(b,mc) else n.divide(b,mc)};return n}
+ fun expr():java.math.BigDecimal {var n=term();while(p<s.length&&(s[p]=='+'||s[p]=='-')){val op=s[p++];val b=term();n=if(op=='+')n.add(b,mc) else n.subtract(b,mc)};return n}
+ }
+ val n=Parser().expr();require(p==s.length);n.stripTrailingZeros()
+ }catch(e:Exception){null}

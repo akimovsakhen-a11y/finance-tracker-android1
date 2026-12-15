@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 import java.time.*
 import java.text.NumberFormat
 import java.util.Locale
-class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FinanceApp()}}}
+class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{AuthGate()}}}
 private fun money(n:Long)=NumberFormat.getCurrencyInstance(Locale.forLanguageTag("ru-RU")).format(n/100.0)
 private fun parse(s:String):Long?=try{(calculate(s)?:throw IllegalArgumentException()).setScale(2,java.math.RoundingMode.HALF_UP).movePointRight(2).longValueExact().takeIf{it>=0 && it<=99999999999999L}}catch(e:Exception){null}
 @Composable fun FinanceApp(){
@@ -58,7 +58,7 @@ private fun parse(s:String):Long?=try{(calculate(s)?:throw IllegalArgumentExcept
  if(dialog==1||dialog==2){val isAccount=dialog==1;var name by remember{mutableStateOf("")};var amount by remember{mutableStateOf("")};var income by remember{mutableStateOf(false)};var selected by remember{mutableLongStateOf(accounts.firstOrNull()?.id?:0)};var category by remember{mutableStateOf("Продукты/Супермаркет")}
  AlertDialog(onDismissRequest={dialog=0},title={Text(if(isAccount)"Новый счёт" else "Новая операция")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){
  OutlinedTextField(name,{name=it},label={Text(if(isAccount)"Название" else "Комментарий")})
- Text(amount.ifBlank{"0"}+" ₽",style=MaterialTheme.typography.headlineSmall);listOf(listOf("7","8","9","÷"),listOf("4","5","6","×"),listOf("1","2","3","−"),listOf(",","0","⌫","+"),listOf("C","(",")","=")).forEach{keys->Row(Modifier.fillMaxWidth()){keys.forEach{k->TextButton(modifier=Modifier.weight(1f),contentPadding=PaddingValues(0.dp),onClick={amount=when(k){"C"->"";"⌫"->amount.dropLast(1);"="->calculate(amount)?.toPlainString()?:amount;else->if(amount.length<60)amount+k else amount}}){Text(k)}}}}
+ Text(amount.ifBlank{"0"}+" ₽",style=MaterialTheme.typography.headlineSmall);listOf(listOf("7","8","9","÷"),listOf("4","5","6","×"),listOf("1","2","3","−"),listOf(",","0","⌫","+"),listOf("C","(",")","="),listOf("%")).forEach{keys->Row(Modifier.fillMaxWidth()){keys.forEach{k->TextButton(modifier=Modifier.weight(1f),contentPadding=PaddingValues(0.dp),onClick={amount=when(k){"C"->"";"⌫"->amount.dropLast(1);"="->calculate(amount)?.toPlainString()?:amount;else->if(amount.length<60)amount+k else amount}}){Text(k)}}}}
  if(!isAccount){if(accounts.isEmpty())Text("Сначала создайте счёт");accounts.forEach{a->Row{RadioButton(selected==a.id,{selected=a.id});Text(a.name,Modifier.padding(12.dp))}};Row{Text("Доход");Switch(income,{income=it})};categories.forEach{c->Row{RadioButton(category==c,{category=c});Text(c,Modifier.padding(12.dp))}}}
  }},confirmButton={TextButton(enabled=parse(amount)!=null&&(if(isAccount)name.isNotBlank() else selected!=0L&&(parse(amount)?:0)>0),onClick={val n=parse(amount)?:0;scope.launch{if(isAccount)dao.addAccount(FinanceAccount(name=name.trim(),openingBalanceKopeks=n)) else dao.addTransaction(FinanceTransaction(accountId=selected,amountKopeks=if(income)n else -n,category=category,note=name))};dialog=0}){Text("Сохранить")}},dismissButton={TextButton(onClick={dialog=0}){Text("Отмена")}})
  }
@@ -69,7 +69,8 @@ private fun calculate(input:String):java.math.BigDecimal? = try {
  var p=0
  val mc=java.math.MathContext.DECIMAL128
  class Parser {
- fun factor():java.math.BigDecimal {
+ fun factor():java.math.BigDecimal {var n=base();while(p<s.length&&s[p]=='%'){p++;n=n.movePointLeft(2)};return n}
+ fun base():java.math.BigDecimal {
  if(p<s.length && s[p]=='-'){p++;return factor().negate()}
  if(p<s.length && s[p]=='('){p++;val n=expr();require(p<s.length&&s[p++]==')');return n}
  val start=p;while(p<s.length&&(s[p].isDigit()||s[p]=='.'))p++

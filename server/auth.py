@@ -66,3 +66,48 @@ def logout(credentials: HTTPAuthorizationCredentials=Depends(bearer), user=Depen
     with db() as conn:
         conn.execute("DELETE FROM sessions WHERE token_hash=%s",(digest(credentials.credentials),))
     return {"status":"ok"}
+
+class ResetStart(BaseModel):
+    email: EmailStr
+class ResetFinish(BaseModel):
+    token: str = Field(min_length=32,max_length=128)
+    password: str = Field(min_length=12,max_length=128)
+
+@router.post("/reset/request")
+def reset_request(data: ResetStart):
+    import smtplib
+    from email.message import EmailMessage
+    if not os.getenv("SMTP_HOST") or not os.getenv("SMTP_FROM"):
+        raise HTTPException(503,"Email service unavailable")
+    token=secrets.token_urlsafe(32)
+    with db() as conn:
+        row=conn.execute("SELECT id FROM users WHERE email=%s AND NOT blocked FOR UPDATE",(data.email.lower(),)).fetchone()
+        if row:
+            existing=conn.execute("SELECT 1 FROM password_resets WHERE user_id=%s AND expires_at>now()+interval '14 minutes'",(row[0],)).fetchone()
+            if existing: return {"status":"accepted"}
+            conn.execute("DELETE FROM password_resets WHERE user_id=%s",(row[0],))
+            conn.execute("INSERT INTO password_resets VALUES (%s,%s,now()+interval '15 minutes')",(digest(token),row[0]))
+    if row:
+        msg=EmailMessage()
+        msg["From"]=os.environ["SMTP_FROM"]
+        msg["To"]=data.email
+        msg["Subject"]="Finance Tracker password reset"
+        msg.set_content("Enter this code in the app within 15 minutes: "+token)
+        try:
+            with smtplib.SMTP_SSL(os.environ["SMTP_HOST"],int(os.getenv("SMTP_PORT","465")),timeout=10) as smtp:
+                if os.getenv("SMTP_USER"): smtp.login(os.environ["SMTP_USER"],os.environ["SMTP_PASSWORD"])
+                smtp.send_message(msg)
+        except Exception:
+            with db() as conn: conn.execute("DELETE FROM password_resets WHERE token_hash=%s",(digest(token),))
+    return {"status":"accepted"}
+
+@router.post("/reset/confirm")
+def reset_confirm(data: ResetFinish):
+    with db() as conn:
+        row=conn.execute("DELETE FROM password_resets WHERE token_hash=%s AND expires_at>now() RETURNING user_id",(digest(data.token),)).fetchone()
+        if not row: raise HTTPException(400,"Invalid or expired code")
+        updated=conn.execute("UPDATE users SET password_hash=%s WHERE id=%s AND NOT blocked RETURNING id",(hasher.hash(data.password),row[0])).fetchone()
+        if not updated: raise HTTPException(400,"Invalid or expired code")
+        conn.execute("DELETE FROM sessions WHERE user_id=%s",(row[0],))
+        conn.execute("DELETE FROM password_resets WHERE user_id=%s",(row[0],))
+    return {"status":"ok"}

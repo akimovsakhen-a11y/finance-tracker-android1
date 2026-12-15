@@ -5,6 +5,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -23,10 +24,10 @@ import javax.net.ssl.HttpsURLConnection
  var message by remember{mutableStateOf("")}
  var busy by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
- if(offline||token.isNotEmpty()){FinanceApp(endpoint,token);return}
+ if(offline||token.isNotEmpty()){FinanceApp(endpoint,token,onLogout={val old=token;token="";offline=false;password="";scope.launch{if(old.isNotBlank())runCatching{withContext(Dispatchers.IO){logoutRequest(endpoint,old)}}}});return}
  MaterialTheme{
  Surface(Modifier.fillMaxSize()){
- Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+ Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).wrapContentWidth(Alignment.CenterHorizontally).widthIn(max=480.dp).fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
  Text("Учёт финансов",style=MaterialTheme.typography.headlineLarge)
  Text("Вход в аккаунт")
  OutlinedTextField(endpoint,{endpoint=it},label={Text("HTTPS-адрес сервера")},singleLine=true,modifier=Modifier.fillMaxWidth())
@@ -53,4 +54,9 @@ private fun authRequest(endpoint:String,email:String,password:String,register:Bo
  require(c.responseCode in 200..299)
  return JSONObject(c.inputStream.bufferedReader().use{it.readText()})
  }finally{c.disconnect()}
+}
+
+private fun logoutRequest(endpoint:String,token:String){
+ val c=URL(endpoint.trimEnd('/')+"/v1/auth/logout").openConnection() as HttpsURLConnection
+ try{c.instanceFollowRedirects=false;c.requestMethod="POST";c.connectTimeout=10000;c.readTimeout=10000;c.setRequestProperty("Authorization","Bearer "+token);require(c.responseCode in 200..299)}finally{c.disconnect()}
 }

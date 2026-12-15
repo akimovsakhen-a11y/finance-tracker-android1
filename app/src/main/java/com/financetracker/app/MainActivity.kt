@@ -11,6 +11,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import java.time.*
@@ -19,7 +21,7 @@ import java.util.Locale
 class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{AuthGate()}}}
 private fun money(n:Long)=NumberFormat.getCurrencyInstance(Locale.forLanguageTag("ru-RU")).format(n/100.0)
 private fun parse(s:String):Long?=try{(calculate(s)?:throw IllegalArgumentException()).setScale(2,java.math.RoundingMode.HALF_UP).movePointRight(2).longValueExact().takeIf{it>=0 && it<=99999999999999L}}catch(e:Exception){null}
-@Composable fun FinanceApp(endpoint:String="",token:String=""){
+@Composable fun FinanceApp(endpoint:String="",token:String="",onLogout:()->Unit={}){
  val context=LocalContext.current
  val dao=remember{FinanceDatabase.get(context).dao()}
  val accounts by dao.accounts().collectAsState(emptyList())
@@ -27,7 +29,8 @@ private fun parse(s:String):Long?=try{(calculate(s)?:throw IllegalArgumentExcept
  val scope=rememberCoroutineScope()
  val prefs=remember{context.getSharedPreferences("ui",0)}
  var theme by remember{mutableStateOf(prefs.getString("theme","Banking Pro")?:"Banking Pro")}
- var tab by remember{mutableIntStateOf(0)}
+ var tab by rememberSaveable{mutableIntStateOf(0)}
+ val wide=LocalConfiguration.current.screenWidthDp>=600
  var dialog by remember{mutableIntStateOf(0)}
  var receiptNote by remember{mutableStateOf("")}
  var receiptAmount by remember{mutableStateOf("")}
@@ -41,8 +44,8 @@ private fun parse(s:String):Long?=try{(calculate(s)?:throw IllegalArgumentExcept
  val defaults=listOf("Продукты/Молочные продукты","Продукты/Мясо и рыба","Продукты/Овощи и фрукты","Продукты/Супермаркет","Транспорт/Такси","Автомобиль/Бензин","Автомобиль/Ремонт","Кафе/Рестораны","Жильё/ЖКХ","Здоровье/Аптеки","Покупки/Одежда","Развлечения/Подписки","Путешествия/Билеты","Связь/Интернет","Животные/Корм","Зарплата","Премия","Прочее")
  var categories by remember{mutableStateOf(defaults+(prefs.getStringSet("categories",emptySet())?:emptySet()).sorted())}
  MaterialTheme(colorScheme=scheme){
- Scaffold(topBar={Surface{Text("Учёт финансов",Modifier.padding(20.dp),style=MaterialTheme.typography.headlineSmall)}},bottomBar={NavigationBar{listOf("Главная","Операции","Аналитика","Настройки").forEachIndexed{i,s->NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Text(listOf("⌂","≡","◉","⚙")[i])},label={Text(s)})}}},floatingActionButton={if(tab<2)FloatingActionButton(onClick={dialog=2}){Text("+")}}){p->
- Column(Modifier.fillMaxSize().padding(p).verticalScroll(rememberScrollState()).wrapContentWidth(Alignment.CenterHorizontally).widthIn(max=760.dp).fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+ Scaffold(topBar={Surface{Text("Учёт финансов",Modifier.padding(20.dp),style=MaterialTheme.typography.headlineSmall)}},bottomBar={if(!wide)NavigationBar{listOf("Главная","Операции","Аналитика","Настройки").forEachIndexed{i,s->NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Text(listOf("⌂","≡","◉","⚙")[i])},label={Text(s)})}}},floatingActionButton={if(tab<2)FloatingActionButton(onClick={dialog=2}){Text("+")}}){p->
+ Row(Modifier.fillMaxSize().padding(p)){if(wide)NavigationRail{listOf("Главная","Операции","Аналитика","Настройки").forEachIndexed{i,label->NavigationRailItem(selected=tab==i,onClick={tab=i},icon={Text(listOf("⌂","≡","◉","⚙")[i])},label={Text(label)})}};Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).wrapContentWidth(Alignment.CenterHorizontally).widthIn(max=760.dp).fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
  when(tab){
  0->{Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)){Column(Modifier.padding(24.dp)){Text("Общий баланс");Text(money(total),style=MaterialTheme.typography.headlineLarge);}}
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){Card(Modifier.weight(1f)){Column(Modifier.padding(12.dp)){Text("Доход сегодня");Text(money(dailyIncome),color=Color(0xFF16834F),style=MaterialTheme.typography.titleMedium)}};Card(Modifier.weight(1f)){Column(Modifier.padding(12.dp)){Text("Расход сегодня");Text(money(today),color=Color(0xFFCE4545),style=MaterialTheme.typography.titleMedium)}}}
@@ -53,9 +56,9 @@ private fun parse(s:String):Long?=try{(calculate(s)?:throw IllegalArgumentExcept
  }
  1->{Text("История операций",style=MaterialTheme.typography.titleLarge);tx.forEach{Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text(it.category+" • "+money(it.amountKopeks));Text(it.note)}}}}
  2->{Text("Расходы по категориям",style=MaterialTheme.typography.titleLarge);val sum=expenses.sumOf{-it.amountKopeks};Text("Расходы: "+money(sum));Text("Доходы: "+money(tx.filter{it.amountKopeks>0}.sumOf{it.amountKopeks}));expenses.groupBy{it.category}.forEach{(cat,rows)->val n=rows.sumOf{-it.amountKopeks};Text(cat+" • "+money(n));LinearProgressIndicator(progress={if(sum==0L)0f else n.toFloat()/sum},modifier=Modifier.fillMaxWidth())}}
- 3->{Text("Темы оформления");listOf("Banking Pro","Premium","Minimal Finance","Системная","AMOLED").forEach{s->Row{RadioButton(selected=theme==s,onClick={theme=s;prefs.edit().putString("theme",s).apply()});Text(s,Modifier.padding(12.dp))}};Button(onClick={dialog=3}){Text("Создать категорию / подкатегорию")};categories.groupBy{it.substringBefore("/")}.forEach{(parent,children)->Text("● "+parent,style=MaterialTheme.typography.titleMedium);children.filter{it.contains("/")}.forEach{Text("    "+it.substringAfter("/"))}};Text("Сбер, Т-Банк, ВТБ: интеграции пока недоступны. Данные хранятся локально. Админ-панель требует защищённого сервера.")}
+ 3->{OutlinedButton(onClick=onLogout){Text("Выйти из аккаунта / локального режима")};Text("Темы оформления");listOf("Banking Pro","Premium","Minimal Finance","Системная","AMOLED").forEach{s->Row{RadioButton(selected=theme==s,onClick={theme=s;prefs.edit().putString("theme",s).apply()});Text(s,Modifier.padding(12.dp))}};Button(onClick={dialog=3}){Text("Создать категорию / подкатегорию")};categories.groupBy{it.substringBefore("/")}.forEach{(parent,children)->Text("● "+parent,style=MaterialTheme.typography.titleMedium);children.filter{it.contains("/")}.forEach{Text("    "+it.substringAfter("/"))}};Text("Финансовые данные хранятся локально и доступны пользователям этого устройства. Банковские скриншоты импортируются через OCR.")}
  }
- }}
+ }}}
  if(dialog==4||dialog==5){ReceiptDialog(endpoint,token,{dialog=0},bankMode=dialog==5){note,amount->receiptNote=note;receiptAmount=amount;dialog=2}}
  if(dialog==3){var parent by remember{mutableStateOf("")};var child by remember{mutableStateOf("")};AlertDialog(onDismissRequest={dialog=0},title={Text("Новая категория")},text={Column{OutlinedTextField(parent,{parent=it},label={Text("Категория")});OutlinedTextField(child,{child=it},label={Text("Подкатегория (необязательно)")})}},confirmButton={TextButton(enabled=parent.isNotBlank(),onClick={val item=parent.trim().replace("/","")+(if(child.isBlank())"" else "/"+child.trim().replace("/",""));categories=(categories+item).distinct();prefs.edit().putStringSet("categories",(categories-defaults.toSet()).toSet()).apply();dialog=0}){Text("Добавить")}},dismissButton={TextButton(onClick={dialog=0}){Text("Отмена")}})}
  if(dialog==1||dialog==2){val isAccount=dialog==1;var name by remember{mutableStateOf(receiptNote)};var amount by remember{mutableStateOf(receiptAmount)};LaunchedEffect(Unit){receiptNote="";receiptAmount=""};var income by remember{mutableStateOf(false)};var selected by remember{mutableLongStateOf(accounts.firstOrNull()?.id?:0)};var category by remember{mutableStateOf("Продукты/Супермаркет")}

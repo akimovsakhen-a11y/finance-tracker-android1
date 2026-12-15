@@ -29,6 +29,7 @@ def block(uid:int,data:Block,user=Depends(admin)):
     with db() as conn:
         row=conn.execute("UPDATE users SET blocked=%s WHERE id=%s AND role='user' RETURNING id",(data.blocked,uid)).fetchone()
         if not row: raise HTTPException(404,"User not found or protected")
+        conn.execute("INSERT INTO admin_audit(actor_id,target_id,action) VALUES (%s,%s,%s)",(user["id"],uid,"block" if data.blocked else "unblock"))
         if data.blocked: conn.execute("DELETE FROM sessions WHERE user_id=%s",(uid,))
     return {"id":uid,"blocked":data.blocked}
 
@@ -54,4 +55,11 @@ def revoke_sessions(uid:int,user=Depends(admin)):
         row=conn.execute("SELECT id FROM users WHERE id=%s AND role='user'",(uid,)).fetchone()
         if not row: raise HTTPException(404,"User not found or protected")
         count=conn.execute("DELETE FROM sessions WHERE user_id=%s",(uid,)).rowcount
+        conn.execute("INSERT INTO admin_audit(actor_id,target_id,action) VALUES (%s,%s,%s)",(user["id"],uid,"revoke_sessions"))
     return {"revoked":count}
+
+@router.get("/v1/admin/audit")
+def audit(user=Depends(admin)):
+    with db() as conn:
+        rows=conn.execute("SELECT actor_id,target_id,action,created_at FROM admin_audit ORDER BY id DESC LIMIT 100").fetchall()
+    return [{"actor":r[0],"target":r[1],"action":r[2],"time":r[3]} for r in rows]

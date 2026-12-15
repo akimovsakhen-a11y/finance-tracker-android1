@@ -13,6 +13,9 @@ android {
  buildFeatures { compose = true }
 }
 dependencies {
+ implementation("cz.adaptech.tesseract4android:tesseract4android:4.8.0")
+ implementation("com.google.zxing:core:3.5.3")
+ testImplementation("junit:junit:4.13.2")
  implementation("androidx.biometric:biometric:1.1.0")
  implementation("androidx.fragment:fragment-ktx:1.8.5")
  implementation(platform("androidx.compose:compose-bom:2024.12.01"))

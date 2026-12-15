@@ -9,6 +9,14 @@ data class FinanceTransaction(@PrimaryKey(autoGenerate=true) val id:Long=0,val a
 @Dao interface FinanceDao {
  @Query("SELECT * FROM accounts ORDER BY id") fun accounts():Flow<List<FinanceAccount>>
  @Query("SELECT * FROM transactions ORDER BY timestamp DESC") fun transactions():Flow<List<FinanceTransaction>>
+ @Query("SELECT * FROM transactions WHERE accountId=:accountId") suspend fun existing(accountId:Long):List<FinanceTransaction>
+ @Insert suspend fun addBatch(rows:List<FinanceTransaction>)
+ @Transaction suspend fun importBatch(accountId:Long, rows:List<FinanceTransaction>):Int {
+ val seen=existing(accountId).map{importKey(it.amountKopeks,it.note,it.timestamp)}.toMutableSet()
+ val fresh=rows.filter{seen.add(importKey(it.amountKopeks,it.note,it.timestamp))}
+ if(fresh.isNotEmpty())addBatch(fresh)
+ return fresh.size
+ }
  @Insert suspend fun addAccount(account:FinanceAccount)
  @Insert suspend fun addTransaction(transaction:FinanceTransaction)
 }

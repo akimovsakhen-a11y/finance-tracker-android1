@@ -24,10 +24,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Fetch offline OCR models
+        run: |
+          mkdir -p app/src/main/assets/tessdata
+          for lang in rus eng; do
+            curl --fail --retry 3 -L "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/$lang.traineddata" -o "app/src/main/assets/tessdata/$lang.traineddata"
+          done
       - name: Build APK with bounded retries
         run: |
           for attempt in 1 2 3; do
-            if gradle --no-daemon --max-workers=2 :app:assembleDebug > build.log 2>&1; then
+            if gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug > build.log 2>&1; then
               cat build.log
               exit 0
             fi

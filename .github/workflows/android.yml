@@ -1,7 +1,12 @@
 name: Android debug build
 on:
   push:
+    paths-ignore:
+      - 'server/**'
   workflow_dispatch:
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -19,7 +24,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle --no-daemon :app:assembleDebug
+      - name: Build APK with bounded retries
+        run: |
+          for attempt in 1 2 3; do
+            if gradle --no-daemon --max-workers=2 :app:assembleDebug > build.log 2>&1; then
+              cat build.log
+              exit 0
+            fi
+            cat build.log
+            if ! grep -Eq '429|Too Many Requests' build.log || [ "$attempt" = 3 ]; then exit 1; fi
+            sleep $((attempt * 120))
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: finance-tracker-debug-apk
